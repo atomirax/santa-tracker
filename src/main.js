@@ -1,10 +1,10 @@
 import '@fontsource-variable/fredoka/wdth.css';
 import './style.css';
 import stops from './data/stops.json';
-import { buildRoute, withPlace, locate, christmasYear, HOUR } from './route.js';
-import { createGlobe, BULBS } from './globe.js';
-import { createSnow } from './snow.js';
-import { sleigh } from './sleigh.js';
+import { buildRoute, withPlace, locate, christmasYear, HOUR, km } from './route.js';
+import { setSound } from './sound.js';
+
+const BULBS = ['#ff5a4e', '#ffc542', '#54d08a', '#ff9ec4'];
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -27,13 +27,17 @@ const name = (s) => (s.home ? 'the North Pole' : s.city === s.country ? s.city :
 let year = christmasYear(now());
 let base = buildRoute(stops, year);
 let place = null, route = base, mineAt = -1;
-let view = 'santa', showAll = false, lastListKey = '';
+let showAll = false, lastListKey = '', routeId = 0;
+
+// ---- time travel: the globe can show another moment while the countdown stays live
+let travel = null;
+const vnow = () => (travel ? Math.min(route.at(-1).arrive + 1000, travel.from + (Date.now() - travel.since) * travel.rate) : now());
 
 function setPlace(p, remember) {
   place = p;
   ({ route, index: mineAt } = withPlace(base, p, year));
   if (remember) try { localStorage.setItem('santa-place', JSON.stringify(p)); } catch {}
-  lastListKey = ''; globe.dirty = true;
+  lastListKey = ''; routeId++; measure();
   renderCompare(); tick();
 }
 
@@ -93,8 +97,8 @@ const short = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return s >=
 const text = (id, v) => { if ($(id).textContent !== v) $(id).textContent = v; };
 
 function tick() {
-  const t = now(), L = locate(route, t);
-  if (christmasYear(t) !== year) { year = christmasYear(t); base = buildRoute(stops, year); if (place) return setPlace(place); route = base; }
+  let t = now();
+  if (christmasYear(t) !== year) { year = christmasYear(t); base = buildRoute(stops, year); if (place) return setPlace(place); route = base; routeId++; measure(); }
 
   if (place) {
     const me = route[mineAt], tz = place.tz;
@@ -114,6 +118,7 @@ function tick() {
     }
   }
 
+  t = vnow(); const L = locate(route, t);
   const a = route[L.at], b = L.next != null ? route[L.next] : null;
   if (L.phase === 'before') {
     text('now-main', 'Santa is at the North Pole');
@@ -128,7 +133,7 @@ function tick() {
     text('now-main', `Santa is flying to ${name(b)}`);
     text('now-next', `He left ${name(a)} and has ${Math.round(L.left).toLocaleString('en')} km to go. He lands in ${short(b.arrive - t)}.`);
   }
-  text('tag', L.phase === 'flying' ? `Next: ${b.home ? 'North Pole' : b.city}` : a.home ? 'North Pole' : a.city);
+  renderLive(L, t);
 
   const label = [...timer.children].map((u) => [...u.children].map((c) => c.textContent).join(' ')).join(' ');
   timer.setAttribute('aria-label', label);
@@ -180,80 +185,66 @@ function renderCompare() {
   }));
 }
 
-// ---- globe
-const sky = $('sky'), canvas = $('globe'), santa = $('santa'), tag = $('tag');
-santa.innerHTML = `<div class="flip"><div class="tilt">${sleigh}</div></div>`;
-const flip = santa.firstChild, tilt = flip.firstChild;
-const globe = createGlobe(canvas), snow = createSnow($('snow'));
-let cam = null, drag = null, wind = 1, facing = -1, lastDraw = 0, drawnAt = -1, movingUntil = 0, wide = true;
-
-function resize() {
-  const w = sky.clientWidth, h = sky.clientHeight;
-  wide = matchMedia('(min-width: 900px)').matches;
-  if (wide) { const r = Math.min(h * 0.62, w * 0.36); globe.resize(w, h, w * 0.69, h * 0.6, r); }
-  else { const r = Math.min(w * 0.62, h * 0.62); globe.resize(w, h, w / 2, h * 0.66, r); }
-  snow.resize(w, h);
+// ---- live numbers and the time slider
+let flown = [];
+function measure() {
+  let sum = 0; flown = route.map((r, i) => (i ? (sum += km(route[i - 1], r)) : 0));
+  const s = $('scrub'); s.min = route[0].depart; s.max = route.at(-1).arrive;
+  if (mineAt > 0) { $('scrub-me').style.left = `${(((route[mineAt].arrive - s.min) / (s.max - s.min)) * 100).toFixed(2)}%`; $('scrub-me').hidden = false; }
 }
-new ResizeObserver(() => { resize(); paint(performance.now()); }).observe(sky);
+const PRESENTS = 2_380_000_000;
+const num = new Intl.NumberFormat('en');
+function renderLive(L, t) {
+  const n = route.length - 2, a = route[L.at], b = route[L.next];
+  const f = L.phase === 'landed' && !a.home ? (t - a.arrive) / (a.depart - a.arrive) : 1;
+  const done = L.phase === 'before' ? 0 : L.phase === 'after' ? n : Math.max(0, L.at - 1 + f);
+  text('s-gifts', num.format(Math.floor((done / n) * PRESENTS)));
+  text('s-km', `${num.format(Math.round(L.phase === 'before' ? 0 : L.phase === 'after' ? flown.at(-1) : flown[L.next] - (L.phase === 'landed' ? km(a, b) : L.left)))} km`);
+  let speed = 0;
+  if (L.phase === 'flying') speed = Math.max(0, locate(route, t - 1000).left - L.left) * 3600;
+  text('s-speed', L.phase === 'flying' ? `${num.format(Math.round(speed / 100) * 100)} km/h` : L.phase === 'landed' ? 'Circling rooftops' : 'Parked');
+  const here = L.phase === 'flying' ? b : a;
+  text('s-clock', here.home ? 'Any time he likes' : clock(t, here.tz));
 
-const wrap = (d) => ((d + 540) % 360) - 180;
-function setView(v) {
-  view = v;
-  $('view-santa').setAttribute('aria-pressed', v === 'santa'); $('view-me').setAttribute('aria-pressed', v === 'me');
+  const s = $('scrub'), v = Math.max(+s.min, Math.min(+s.max, t));
+  if (!scrubbing) s.value = v;
+  s.style.setProperty('--p', `${((v - s.min) / (s.max - s.min)) * 100}%`);
+  const tz = place?.tz, label = `${clock(v, tz)}, ${date(v, tz)}`;
+  s.setAttribute('aria-valuetext', label);
+  text('scrub-now', travel ? `${travel.rate > 1 ? 'Fast forward' : 'Time travel'}: ${label}` : L.phase === 'before' ? 'He hasn’t taken off yet. Drag to see the plan.' : L.phase === 'after' ? 'Drag to replay the night' : `Live: ${clock(t, tz)}`);
+  $('live').hidden = !travel; $('fast').setAttribute('aria-pressed', String((travel?.rate ?? 1) > 1));
 }
-$('view-santa').onclick = () => setView('santa');
-$('view-me').onclick = () => (place ? setView('me') : openPicker());
-canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, cam: [...cam] }; canvas.setPointerCapture(e.pointerId); });
-canvas.addEventListener('pointermove', (e) => {
-  if (!drag) return;
-  const k = 57.3 / globe.radius(), dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  if (view !== 'free' && Math.hypot(dx, dy) < 5) return;
-  if (view !== 'free') setView('free');
-  cam = [wrap(drag.cam[0] - dx * k), Math.max(-75, Math.min(75, drag.cam[1] + dy * k))];
-  movingUntil = performance.now() + 140; globe.dirty = true;
-});
-for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, () => { drag = null; });
+let scrubbing = false;
+function goTo(t, rate = 1) { travel = { from: t, since: Date.now(), rate }; tick(); }
+$('scrub').addEventListener('input', (e) => { scrubbing = true; goTo(+e.target.value, travel?.rate ?? 1); });
+$('scrub').addEventListener('change', () => { scrubbing = false; });
+$('live').onclick = () => { travel = null; tick(); };
+$('fast').onclick = () => { const on = (travel?.rate ?? 1) > 1; let t = vnow(); if (t >= route.at(-1).arrive || t < route[0].depart) t = route[0].depart; goTo(t, on ? 1 : 60); };
 
-function paint(ms) {
-  const t = now(), L = locate(route, t);
-  const target = view === 'me' && place ? [place.lng, place.lat] : view === 'santa' ? L.pos : null;
-  if (target) {
-    const goal = [target[0], Math.max(-62, Math.min(62, target[1] - 6))];
-    cam ??= goal;
-    const dx = wrap(goal[0] - cam[0]), dy = goal[1] - cam[1], far = Math.hypot(dx, dy);
-    if (far > 0.12 || view === 'me' && far > 0.001) {
-      const k = calm.matches || far < 0.3 ? 1 : 0.075;
-      cam = [wrap(cam[0] + dx * k), cam[1] + dy * k];
-      if (far > 1) movingUntil = ms + 140;
-      globe.dirty = true;
-    }
+// ---- the 3D world, loaded after the countdown is already on screen
+const views = [...document.querySelectorAll('[data-view]')];
+const showMode = (m) => views.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === m)));
+let world = null, pendingView = null;
+const setView = (m) => { if (world) { world.setMode(m); showMode(m); } else pendingView = m; };
+views.forEach((b) => { b.onclick = () => (b.dataset.view === 'home' && !place ? openPicker() : setView(b.dataset.view)); });
+async function startWorld() {
+  try {
+    const { createScene } = await import('./world/scene.js');
+    world = await createScene($('globe'), $('labels'), { calm: () => calm.matches, onMode: showMode,
+      getState: () => { const t = vnow(); return { t, L: locate(route, t), route, routeId, mine: place, mineAt, speed: travel?.rate ?? 1 }; } });
+    if (import.meta.env.DEV) window.world = world;
+    showMode(calm.matches ? 'globe' : 'cinema'); if (pendingView) setView(pendingView);
+    $('sky').classList.add('ready');
+    loadCities().then((c) => world.setTowns(c.map((x, i) => ({ lng: x.lng, lat: x.lat, pop: 2e7 / (i + 1) ** 0.6 })))).catch(() => world.setTowns(stops));
+  } catch (e) {
+    console.error(e);
+    $('sky').classList.add('failed');
   }
-  const moving = ms < movingUntil;
-  if (!moving && movingUntil) { movingUntil = 0; globe.dirty = true; }
-  globe.proj.rotate([-cam[0], -cam[1]]);
-  if (globe.dirty || L.at !== drawnAt || ms - lastDraw > 4000) {
-    lastDraw = ms; drawnAt = L.at; globe.draw({ route, at: L.at, santa: L.pos, mine: place, t, moving });
-  }
-
-  const p = globe.point(L.pos);
-  santa.hidden = tag.hidden = !p;
-  if (p) {
-    let ang = 0;
-    if (L.phase === 'flying') {
-      const b = route[L.next]; const hd = globe.heading(L.pos, [b.lng, b.lat]);
-      const c = Math.cos((hd * Math.PI) / 180);
-      if (Math.abs(c) > 0.12) facing = c < 0 ? -1 : 1;
-      ang = Math.max(-24, Math.min(24, Math.asin(Math.sin((hd * Math.PI) / 180)) * 57.3 * 0.45));
-    }
-    santa.classList.toggle('flying', L.phase === 'flying');
-    santa.style.transform = `translate(${p[0]}px, ${p[1]}px)`;
-    flip.style.transform = `scaleX(${facing})`; tilt.style.transform = `rotate(${ang}deg)`;
-    tag.style.transform = `translate(${p[0]}px, ${p[1]}px) translate(-50%, 16px)`;
-  }
-  wind += ((L.phase === 'flying' ? -facing : 0.15) - wind) * 0.02;
-  if (!calm.matches) snow.draw(ms, wind);
 }
-function frame(ms) { requestAnimationFrame(frame); paint(ms); }
+$('zoom-in').onclick = () => world?.zoomBy(0.75); $('zoom-out').onclick = () => world?.zoomBy(1.33);
+let sound = false;
+$('sound').onclick = async () => { sound = !sound; $('sound').setAttribute('aria-pressed', String(sound)); $('sound').querySelector('span').textContent = sound ? 'Music on' : 'Music off'; await setSound(sound); };
+document.addEventListener('visibilitychange', () => { if (sound) setSound(!document.hidden); });
 
 // ---- place picker
 const picker = $('picker'), q = $('q');
@@ -269,7 +260,7 @@ async function search() {
   list.replaceChildren(...hit.map((c) => {
     const li = el('li'), b = el('button'); b.type = 'button';
     b.append(el('b', '', c.city), el('span', '', [c.region, c.country].filter(Boolean).join(', ')));
-    b.onclick = () => { setPlace(c, true); picker.close(); setView('me'); scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); };
+    b.onclick = () => { setPlace(c, true); picker.close(); setView('home'); scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); };
     li.append(b); return li;
   }));
 }
@@ -280,5 +271,5 @@ picker.addEventListener('click', (e) => { if (e.target === picker) picker.close(
 $('change').onclick = $('change2').onclick = openPicker;
 $('all').onclick = () => { showAll = !showAll; $('all').textContent = showAll ? 'Show fewer stops' : 'Show the whole route'; $('all').setAttribute('aria-expanded', showAll); tick(); };
 
-resize(); renderCompare(); tick(); setInterval(tick, 250); requestAnimationFrame(frame);
+measure(); renderCompare(); tick(); setInterval(tick, 250); startWorld();
 findPlace().then((p) => { if (!place) setPlace(p); });

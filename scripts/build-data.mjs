@@ -65,5 +65,4 @@ mkdirSync('src/data', { recursive: true });
 writeFileSync('src/data/stops.json', JSON.stringify(stops.map((c) => ({ city: c.city, country: c.country, lat: round(c.lat), lng: round(c.lng), tz: c.tz }))));
 writeFileSync('public/cities.json', JSON.stringify({ tzs, cities: cities.map(row) }));
 copyFileSync('node_modules/world-atlas/countries-50m.json', 'public/world-50m.json');
-copyFileSync('node_modules/world-atlas/land-110m.json', 'public/world-110m.json');
 console.log(stops.length, 'stops', cities.length, 'cities', tzs.length, 'time zones');

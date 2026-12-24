@@ -19,7 +19,12 @@ Add `?t=2026-12-25T06:00:00Z` to the address to preview another moment.
 ## How it fits together
 
 - `src/route.js` builds the route and works out where Santa is at any instant
-- `src/globe.js` draws the globe; `src/sleigh.js` is the Santa artwork
+- `src/world/` is the 3D world (three.js)
+  - `scene.js` runs the cameras, flight motion, route lines, labels and quality scaling
+  - `earth.js` shades the ground, sea, clouds and air; `sky.js` has the stars, moon and aurora
+  - `local.js` grows forests, mountains and towns around Santa as he travels
+  - `santa3d.js` models Santa, the sleigh and nine reindeer; `fx.js` has the gold dust, snow and parachuting presents
+- `src/sound.js` is a small synthesised music box playing Jingle Bells
 - `functions/api/where.js` is a Pages Function returning the visitor's approximate location from Cloudflare. Nothing is stored.
 
-Map data: Natural Earth through world-atlas. City data: city-timezones (MIT).
+Map data: Natural Earth through world-atlas. Earth imagery: NASA Visible Earth (Blue Marble, night lights, topography), copied from the three-globe examples. City data: city-timezones (MIT).

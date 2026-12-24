@@ -18,10 +18,10 @@
 <main>
   <section class="hero" aria-label="Live Santa tracker">
     <div class="sky" id="sky">
-      <canvas id="globe" aria-label="Globe showing Santa's position. Drag to look around."></canvas>
-      <div class="santa" id="santa" aria-hidden="true"></div>
-      <div class="tag" id="tag" aria-hidden="true"></div>
-      <canvas id="snow" aria-hidden="true"></canvas>
+      <canvas id="globe" aria-label="3D world with Santa flying over it. Drag to look around, pinch to zoom."></canvas>
+      <div id="labels" aria-hidden="true"></div>
+      <p class="loading" aria-hidden="true">Harnessing the reindeer</p>
+      <p class="nogl">Your browser can’t show the 3D world. The countdown and the route still work.</p>
     </div>
 
     <div class="panel">
@@ -36,9 +36,33 @@
       </div>
     </div>
 
-    <div class="views" role="group" aria-label="Map view">
-      <button type="button" id="view-santa" aria-pressed="true">Follow Santa</button>
-      <button type="button" id="view-me" aria-pressed="false">Show my place</button>
+    <dl class="stats" aria-label="Santa’s flight">
+      <div><dt>Presents delivered</dt><dd id="s-gifts">0</dd></div>
+      <div><dt>Flown tonight</dt><dd id="s-km">0 km</dd></div>
+      <div><dt>Speed</dt><dd id="s-speed">Parked</dd></div>
+      <div><dt>Time below him</dt><dd id="s-clock"></dd></div>
+    </dl>
+
+    <div class="dock">
+      <div class="row">
+        <div class="views" role="group" aria-label="Camera">
+          <button type="button" data-view="cinema" aria-pressed="true">Cinema</button>
+          <button type="button" data-view="ride" aria-pressed="false">Ride along</button>
+          <button type="button" data-view="globe" aria-pressed="false">Globe</button>
+          <button type="button" data-view="home" aria-pressed="false">My place</button>
+        </div>
+        <div class="tools">
+          <button type="button" id="zoom-in" aria-label="Zoom in"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button>
+          <button type="button" id="zoom-out" aria-label="Zoom out"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12"/></svg></button>
+          <button type="button" id="sound" class="wide" aria-pressed="false"><span>Music off</span></button>
+        </div>
+      </div>
+      <div class="time">
+        <p id="scrub-now"></p>
+        <button type="button" id="live" hidden>Back to live</button>
+        <button type="button" id="fast" aria-pressed="false">60× speed</button>
+        <div class="track"><input type="range" id="scrub" step="1000" aria-label="Move through Santa’s night"><i id="scrub-me" hidden></i></div>
+      </div>
     </div>
   </section>
 
