@@ -28,6 +28,7 @@
       <h1 id="headline">Finding your place on the map</h1>
       <div class="timer" id="timer" role="timer" aria-live="off"></div>
       <p class="when" id="when">&nbsp;</p>
+      <p class="source" id="source"></p>
       <button class="btn" id="change" type="button">Change place</button>
 
       <div class="now">
@@ -37,7 +38,7 @@
     </div>
 
     <dl class="stats" aria-label="Santa’s flight">
-      <div><dt>Presents delivered</dt><dd id="s-gifts">0</dd></div>
+      <div><dt>People in towns visited</dt><dd id="s-people">0</dd></div>
       <div><dt>Flown tonight</dt><dd id="s-km">0 km</dd></div>
       <div><dt>Speed</dt><dd id="s-speed">Parked</dd></div>
       <div><dt>Time below him</dt><dd id="s-clock"></dd></div>
@@ -78,7 +79,8 @@
       <h2 id="why-h">Why your time is different</h2>
       <p>Santa only visits while everyone is asleep, so he flies west and keeps up with midnight. Each place gets its visit in the hour after its own clock reaches 12.</p>
       <dl id="compare"></dl>
-      <p class="fine">Your place is a guess based on your internet connection. It isn’t saved. If it’s wrong, <button type="button" class="link" id="change2">pick another place</button>.</p>
+      <p class="fine">Your town is first estimated from your internet connection, which can be off. <button type="button" class="link" id="change2">Set your exact place</button> to correct it. It’s remembered only on your device.</p>
+      <p class="fine">What’s real: every town, its position, population and time zone (<a href="https://www.geonames.org/">GeoNames</a>), the borders, the city lights and height of the land (Natural Earth, NASA), and where it’s day or night. Distances and speed are worked out from Santa’s route. Clouds, snow and northern lights are decoration.</p>
     </section>
   </div>
 </main>
@@ -90,7 +92,8 @@
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M4 4l12 12M16 4L4 16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
     </button>
   </form>
-  <label for="q">Town or country</label>
+  <button type="button" class="btn" id="gps">Use my exact location</button>
+  <label for="q">Or type a town or country</label>
   <input id="q" type="search" autocomplete="off" spellcheck="false">
   <ul id="results"></ul>
   <p id="picker-note" role="status"></p>

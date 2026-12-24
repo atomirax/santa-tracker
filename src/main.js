@@ -1,7 +1,7 @@
 import '@fontsource-variable/fredoka/wdth.css';
 import './style.css';
 import stops from './data/stops.json';
-import { buildRoute, withPlace, locate, christmasYear, HOUR, km } from './route.js';
+import { buildRoute, withPlace, locate, christmasYear, knownOffset, HOUR, km } from './route.js';
 import { setSound } from './sound.js';
 
 const BULBS = ['#ff5a4e', '#ffc542', '#54d08a', '#ff9ec4'];
@@ -17,10 +17,11 @@ const preview = Date.parse(new URLSearchParams(location.search).get('t') ?? '');
 if (!Number.isNaN(preview)) skew = preview - Date.now();
 const now = () => Date.now() + skew;
 
-const clock = (t, tz) => new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: tz }).format(t);
-const day = (t, tz) => new Intl.DateTimeFormat('en', { weekday: 'long', timeZone: tz }).format(t);
-const date = (t, tz) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: tz }).format(t);
-const dayKey = (t, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(t);
+const show = (locale, opts) => (t, tz) => { const o = tz ? knownOffset(tz, t) : null; return new Intl.DateTimeFormat(locale, { ...opts, timeZone: o === null ? tz : 'UTC' }).format(t + (o ?? 0)); };
+const clock = show(undefined, { hour: 'numeric', minute: '2-digit' });
+const day = show('en', { weekday: 'long' });
+const date = show('en-GB', { day: 'numeric', month: 'long' });
+const dayKey = show('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' });
 const name = (s) => (s.home ? 'the North Pole' : s.city === s.country ? s.city : `${s.city}, ${s.country}`);
 
 // ---- state
@@ -44,7 +45,7 @@ function setPlace(p, remember) {
 // ---- finding the visitor
 let citiesPromise;
 const loadCities = () => (citiesPromise ??= fetch('/cities.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
-  .then(({ tzs, cities }) => cities.map(([city, country, lat, lng, z, region]) => ({ city, country, lat, lng, tz: tzs[z], region })))
+  .then(({ tzs, cities }) => { const names = new Intl.DisplayNames('en', { type: 'region' }); return cities.map(([city, cc, lat, lng, z, pop, region]) => ({ city, country: names.of(cc), lat, lng, tz: tzs[z], pop, region })); })
   .catch((e) => { citiesPromise = null; throw e; }));
 const offset = (tz) => new Intl.DateTimeFormat('en', { timeZone: tz, timeZoneName: 'longOffset' }).formatToParts(now()).find((x) => x.type === 'timeZoneName').value;
 
@@ -55,13 +56,21 @@ async function findPlace() {
     // If the connection and the device disagree about the time it is probably a VPN: trust the device.
     if (w.tz && w.lat != null && w.lng != null && offset(w.tz) === offset(browserTz)) {
       const country = w.country ? new Intl.DisplayNames('en', { type: 'region' }).of(w.country) : '';
-      return { city: w.city || country, country, lat: w.lat, lng: w.lng, tz: w.tz };
+      return { city: w.city || country, country, lat: w.lat, lng: w.lng, tz: w.tz, source: 'connection' };
     }
   } catch {}
   const all = await loadCities().catch(() => stops);
   const tail = browserTz.split('/').pop().replaceAll('_', ' ');
-  return all.find((c) => c.tz === browserTz && c.city === tail) ?? all.find((c) => c.tz === browserTz)
+  const guess = all.find((c) => c.tz === browserTz && c.city === tail) ?? all.find((c) => c.tz === browserTz)
     ?? all.find((c) => offset(c.tz) === offset(browserTz)) ?? stops.find((s) => s.city === 'London');
+  return { ...guess, source: 'clock' };
+}
+/** The device's own position, matched to the nearest real town. It never leaves the device. */
+async function locateDevice() {
+  const where = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }));
+  const { latitude: lat, longitude: lng } = where.coords, all = await loadCities();
+  const town = all.reduce((a, c) => (km(c, { lat, lng }) < km(a, { lat, lng }) ? c : a));
+  return { ...town, lat, lng, source: 'device' };
 }
 async function fetchWhere() {
   const t0 = Date.now(), r = await fetch('/api/where', { signal: AbortSignal.timeout(4000) });
@@ -101,6 +110,7 @@ function tick() {
   if (christmasYear(t) !== year) { year = christmasYear(t); base = buildRoute(stops, year); if (place) return setPlace(place); route = base; routeId++; measure(); }
 
   if (place) {
+    text('source', { connection: 'Town estimated from your internet connection.', clock: 'Town guessed from your device’s time zone.', device: 'Using your device’s exact location.' }[place.source] ?? '');
     const me = route[mineAt], tz = place.tz;
     const elsewhere = offset(tz) !== offset(browserTz) ? ` That’s ${clock(me.arrive)} where you are.` : '';
     if (t < me.arrive) {
@@ -186,19 +196,17 @@ function renderCompare() {
 }
 
 // ---- live numbers and the time slider
-let flown = [];
+let flown = [], reached = [], people = 0;
 function measure() {
-  let sum = 0; flown = route.map((r, i) => (i ? (sum += km(route[i - 1], r)) : 0));
+  let sum = 0; people = 0; reached = route.map((r) => (people += r.pop ?? 0)); flown = route.map((r, i) => (i ? (sum += km(route[i - 1], r)) : 0));
   const s = $('scrub'); s.min = route[0].depart; s.max = route.at(-1).arrive;
   if (mineAt > 0) { $('scrub-me').style.left = `${(((route[mineAt].arrive - s.min) / (s.max - s.min)) * 100).toFixed(2)}%`; $('scrub-me').hidden = false; }
 }
-const PRESENTS = 2_380_000_000;
 const num = new Intl.NumberFormat('en');
 function renderLive(L, t) {
-  const n = route.length - 2, a = route[L.at], b = route[L.next];
-  const f = L.phase === 'landed' && !a.home ? (t - a.arrive) / (a.depart - a.arrive) : 1;
-  const done = L.phase === 'before' ? 0 : L.phase === 'after' ? n : Math.max(0, L.at - 1 + f);
-  text('s-gifts', num.format(Math.floor((done / n) * PRESENTS)));
+  const a = route[L.at], b = route[L.next];
+  // real population of every town he has reached so far
+  text('s-people', num.format(reached[L.at]));
   text('s-km', `${num.format(Math.round(L.phase === 'before' ? 0 : L.phase === 'after' ? flown.at(-1) : flown[L.next] - (L.phase === 'landed' ? km(a, b) : L.left)))} km`);
   let speed = 0;
   if (L.phase === 'flying') speed = Math.max(0, locate(route, t - 1000).left - L.left) * 3600;
@@ -235,7 +243,7 @@ async function startWorld() {
     if (import.meta.env.DEV) window.world = world;
     showMode(calm.matches ? 'globe' : 'cinema'); if (pendingView) setView(pendingView);
     $('sky').classList.add('ready');
-    loadCities().then((c) => world.setTowns(c.map((x, i) => ({ lng: x.lng, lat: x.lat, pop: 2e7 / (i + 1) ** 0.6 })))).catch(() => world.setTowns(stops));
+    loadCities().then((c) => world.setTowns(c.filter((x) => x.pop >= 40000 || x.country === 'Slovenia'))).catch(() => world.setTowns(stops));
   } catch (e) {
     console.error(e);
     $('sky').classList.add('failed');
@@ -254,10 +262,11 @@ async function search() {
   let all;
   try { all = await loadCities(); } catch { list.replaceChildren(); $('picker-note').textContent = 'The list of places didn’t load. Check your connection and type again.'; return; }
   const s = fold(q.value.trim());
-  const hit = s ? all.filter((c) => fold(c.city).startsWith(s)).concat(all.filter((c) => !fold(c.city).startsWith(s) && (fold(c.country).startsWith(s) || fold(c.region ?? '').startsWith(s) || fold(c.city).includes(s)))).slice(0, 8)
+  const hit = s ? all.filter((c) => fold(c.city).startsWith(s)).concat(all.filter((c) => !fold(c.city).startsWith(s) && (fold(c.country).startsWith(s) || fold(c.region ?? '').startsWith(s) || fold(c.city).includes(s)))).slice(0, 24)
     : ['Ljubljana', 'London', 'New York', 'Los Angeles', 'Tokyo', 'Sydney'].map((n) => all.find((c) => c.city === n)).filter(Boolean);
   $('picker-note').textContent = s && !hit.length ? 'No match. Try the nearest bigger town.' : '';
-  list.replaceChildren(...hit.map((c) => {
+  const once = new Set(), unique = hit.filter((c) => { const k = [c.city, c.country, c.region].join(); return !once.has(k) && once.add(k); }).slice(0, 8);
+  list.replaceChildren(...unique.map((c) => {
     const li = el('li'), b = el('button'); b.type = 'button';
     b.append(el('b', '', c.city), el('span', '', [c.region, c.country].filter(Boolean).join(', ')));
     b.onclick = () => { setPlace(c, true); picker.close(); setView('home'); scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); };
@@ -268,6 +277,11 @@ function openPicker() { q.value = ''; picker.showModal(); q.focus(); search(); }
 q.addEventListener('input', search);
 q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('results').querySelector('button')?.click(); } });
 picker.addEventListener('click', (e) => { if (e.target === picker) picker.close(); });
+$('gps').onclick = async () => {
+  const note = $('picker-note'); note.textContent = 'Finding you. Allow location access if your browser asks.';
+  try { setPlace(await locateDevice(), true); note.textContent = ''; picker.close(); setView('home'); }
+  catch (e) { note.textContent = e.code === 1 ? 'Location access is blocked. Allow it in your browser’s settings, or type your town.' : 'Your device couldn’t find its location. Type your town instead.'; }
+};
 $('change').onclick = $('change2').onclick = openPicker;
 $('all').onclick = () => { showAll = !showAll; $('all').textContent = showAll ? 'Show fewer stops' : 'Show the whole route'; $('all').setAttribute('aria-expanded', showAll); tick(); };
 

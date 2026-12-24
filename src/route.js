@@ -1,6 +1,7 @@
 // Santa follows midnight around the world. Every place gets its visit in the hour
 // after its own clock strikes 00:00 on December 25, so arrival depends on time zone.
 import { geoDistance, geoInterpolate } from 'd3-geo';
+import offsets from './data/offsets.json' with { type: 'json' };
 
 export const MIN = 60_000, HOUR = 60 * MIN;
 export const NORTH_POLE = { city: 'North Pole', country: 'Home', lat: 89.5, lng: 0, tz: 'UTC', home: true };
@@ -9,7 +10,11 @@ const pt = (p) => [p.lng, p.lat];
 export const km = (a, b) => geoDistance(pt(a), pt(b)) * EARTH_KM;
 
 const fmts = new Map();
+const XMAS = Date.UTC(offsets.year, 11, 25), HALF_DAY = 12 * HOUR;
+/** Checked UTC offset for a zone around Christmas Eve, or null when the browser has to decide. */
+export const knownOffset = (tz, t) => (Math.abs(t - XMAS) < 4 * HALF_DAY && tz in offsets.minutes ? offsets.minutes[tz] * MIN : null);
 function offsetAt(tz, t) {
+  const known = knownOffset(tz, t); if (known !== null) return known;
   if (!fmts.has(tz)) fmts.set(tz, new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23',
     year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }));
   const p = Object.fromEntries(fmts.get(tz).formatToParts(t).map((x) => [x.type, +x.value]));

@@ -27,4 +27,4 @@ Add `?t=2026-12-25T06:00:00Z` to the address to preview another moment.
 - `src/sound.js` is a small synthesised music box playing Jingle Bells
 - `functions/api/where.js` is a Pages Function returning the visitor's approximate location from Cloudflare. Nothing is stored.
 
-Map data: Natural Earth through world-atlas. Earth imagery: NASA Visible Earth (Blue Marble, night lights, topography), copied from the three-globe examples. City data: city-timezones (MIT).
+Map data: Natural Earth through world-atlas. Earth imagery: NASA Visible Earth (Blue Marble, night lights, topography), copied from the three-globe examples. Towns, positions and populations: GeoNames (CC BY 4.0). Time zones: timezone boundary data through geo-tz.
